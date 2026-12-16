@@ -1,0 +1,1 @@
+{"cloudflare": {"bindings": {"ADMIN": {"description": "后台密码，必须改成你自己的，不要用默认值。部署后用它登录 /admin。"}, "KV": {"description": "订阅配置存储，部署时会自动创建并绑定，不用手动建。"}, "UUID": {"description": "可选，留空会自动生成；想固定订阅可填一个自己生成的 UUID。"}, "UR_LINES": {"description": "可选：URnetwork 家宽线（名称|UR上游主机名|端口，一行一条）。不填也能用，部署后在 /admin/ur 页面填也行。"}}}, "name": "cfhomesub-sub", "private": true}

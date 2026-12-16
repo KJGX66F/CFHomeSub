@@ -1,4 +1,6 @@
-﻿const Version = '2026-11-24 19:46:56';
+import { connect as urTcpConnect } from 'cloudflare:sockets';
+import { parseUrLines, urChainListLines, loadUrLines, urAdminHtml, UR_KV_LINES, UR_KV_STATUS } from './ur-home.js';
+const Version = '2026-11-24 19:46:56';
 let config_JSON, 缓存SOCKS5白名单 = null, 调试日志打印 = false;
 let SOCKS5白名单 = ['*tapecontent.net', '*cloudatacdn.com', '*loadshare.org', '*cdn-centaurus.com', 'scholar.google.com'];
 const Pages静态页面 = 'https://edt-pages.github.io', EDT_版本号 = Number(String(Version).replace(/\D+/g, ''));
@@ -114,7 +116,17 @@ export default {
 					const authCookie = cookies.split(';').find(c => c.trim().startsWith('auth='))?.split('=')[1];
 					// 没有cookie或cookie错误，跳转到/login页面
 					if (!authCookie || authCookie !== await MD5MD5(UA + 加密秘钥 + 管理员密码)) return new Response('重定向中...', { status: 302, headers: { 'Location': '/login' } });
-					if (访问路径 === 'admin/log.json') {// 读取日志内容
+					if (访问路径 === 'admin/ur' || 访问路径 === 'admin/ur/save') { // URnetwork 家宽线填写页（可选增强，见 ur-home.js）
+						if (访问路径 === 'admin/ur/save' && request.method === 'POST') {
+							const lines = parseUrLines(await request.text());
+							await env.KV.put(UR_KV_LINES, JSON.stringify({ lines }));
+							return new Response(JSON.stringify({ success: true, count: lines.length }), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
+						}
+						const urLines = await loadUrLines(env);
+						let urStatus = null;
+						try { urStatus = JSON.parse(await env.KV.get(UR_KV_STATUS) || 'null'); } catch (e) { }
+						return new Response(urAdminHtml(urLines, urStatus), { status: 200, headers: { 'Content-Type': 'text/html;charset=utf-8' } });
+					} else if (访问路径 === 'admin/log.json') {// 读取日志内容
 						const 读取日志内容 = await env.KV.get('log.json') || '[]';
 						return new Response(读取日志内容, { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
 					} else if (区分大小写访问路径 === 'admin/getCloudflareUsage') {// 查询请求量
@@ -397,6 +409,11 @@ export default {
 								const 优选API的IP = 请求优选API内容[0];
 								反代IP池 = 请求优选API内容[3] || [];
 								完整优选IP = [...new Set(优选IP.concat(优选API的IP))];
+								// URnetwork 家宽线（可选）：链式节点并入订阅，数据面走已有 https 链式代理
+								try {
+									const urLines = await loadUrLines(env);
+									if (urLines.length) 完整优选IP = [...new Set(完整优选IP.concat(urChainListLines(urLines, host)))];
+								} catch (e) { console.warn('[UR家宽] 线路注入失败，已跳过:', e && e.message); }
 							} else { // 优选订阅生成器
 								let 优选订阅生成器HOST = url.searchParams.get('sub') || config_JSON.优选订阅生成.SUB;
 								const [优选生成器IP数组, 优选生成器其他节点] = await 获取优选订阅生成器数据(优选订阅生成器HOST, 本机标识头);
@@ -531,6 +548,26 @@ export default {
 			return 反代响应;
 		} catch (error) { }
 		return new Response(await nginx(), { status: 200, headers: { 'Content-Type': 'text/html; charset=UTF-8' } });
+	},
+	// URnetwork 家宽线巡逻（Cron 每 30 分钟）：逐条经上游 CONNECT 探活，状态写 KV 供 /admin/ur 展示。
+	// 只发现和标记，不自动重筛（四档门筛选搬不进 Worker）；线死了靠客户端分组 fallback 跳过。
+	async scheduled(event, env, ctx) {
+		const lines = await loadUrLines(env);
+		if (!lines.length) return;
+		const TCP连接 = (options, init) => init === undefined ? urTcpConnect(options) : urTcpConnect(options, init);
+		const status = {};
+		for (const line of lines) {
+			const t0 = Date.now();
+			try {
+				const sock = await httpConnect('www.gstatic.com', 443, new Uint8Array(0), true, TCP连接, { hostname: line.ur_host, port: line.ur_port }); // 与数据面 https 链式（主机名上游）同一条拨号路径
+				status[line.name] = { ok: true, ms: Date.now() - t0, at: new Date().toISOString() };
+				try { sock.close(); } catch (e) { }
+			} catch (e) {
+				status[line.name] = { ok: false, error: String((e && e.message) || e).slice(0, 120), at: new Date().toISOString() };
+			}
+		}
+		if (env.KV && typeof env.KV.put === 'function') ctx.waitUntil(env.KV.put(UR_KV_STATUS, JSON.stringify(status)));
+		console.log('[UR家宽] 巡逻', JSON.stringify(status));
 	}
 };
 ///////////////////////////////////////////////////////////////////////叉HTTP传输数据///////////////////////////////////////////////

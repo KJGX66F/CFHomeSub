@@ -1,6 +1,7 @@
 name: VPN Gate Node Check
 
-# 模板仓库默认不自动运行；Fork 后如需定时更新，取消下方 schedule 两行的 # 注释即可。
+# 定时默认开启（每 2 小时）；Fork 后在 Actions 页启用工作流即可。
+# 没填 DOMAIN 时本次友好跳过（不报错），填好后下一次自动跑。
 # 额度建议：Cloudflare Workers 免费日额 10 万次，设每 2~4 小时一次（如 '0 */2 * * *'），
 # 单次检测约消耗 150~200 次请求（全天仅占 ~2%）；仓库连续 60 天无提交会自动暂停定时任务。
 
@@ -35,6 +36,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      skip: ${{ steps.validate.outputs.skip }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -125,6 +128,7 @@ jobs:
 
   deploy:
     needs: check
+    if: needs.check.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

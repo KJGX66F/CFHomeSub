@@ -1,0 +1,3 @@
+ADMIN=change-me-to-your-own-password # 后台密码，必须改成你自己的，不要用这个默认值
+UUID= # 可选，留空会自动生成；想固定订阅可填一个自己生成的 UUID
+UR_LINES= # 可选：URnetwork 家宽线，一行一条 名称|UR上游主机名|端口；也可以部署后在 /admin/ur 页面填
